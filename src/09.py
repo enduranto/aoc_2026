@@ -48,9 +48,14 @@ def convert(arr, reverse=False, calc_map=False):
 
     return arr
 
-def fix_groups(TILE_GROUPS, GROUP_TILES, y, x, connected):
+def fix_groups(TILE_GROUPS, GROUP_TILES, y, x, arr):
     NEIGHBOURS = np.array([(0, 1, 0, -1), (1, 0, -1, 0)])
+    RELEVANT = np.array([0b0100, 0b1000, 0b0001, 0b0010])
     neighbour_idxs = tuple([[y], [x]] + NEIGHBOURS)
+    section = arr[neighbour_idxs]
+    open_sides = ((2**np.arange(4)) & arr[y, x]) > 0
+    possible = open_sides & ((section & RELEVANT) > 0)
+    connected = possible & (section != 0b1111)
 
     if TILE_GROUPS[y, x] == 0:
         group_idx = y * TILE_GROUPS.shape[1] + x
@@ -81,67 +86,91 @@ def solve(arr, complex=False, debug=False):
 
     half_arr = np.zeros_like(arr)
 
-    NEIGHBOURS = np.array([(0, 1, 0, -1), (1, 0, -1, 0)])
+    NEIGHBOURS = np.array([(0, 1, 0, -1), (1, 0, -1, 0)]).reshape(2, 1, 4)
     RELEVANT = np.array([0b0100, 0b1000, 0b0001, 0b0010])
     TILE_GROUPS = np.zeros_like(arr)
     GROUP_TILES = {}
     to_explore = np.nonzero((arr != 0b0000))
     while len(to_explore[0]):
-        idxs = np.unique(np.array(to_explore).transpose(), axis=0)
+        idxs = np.unique(np.array(to_explore).transpose(), axis=0).transpose()
+        idxs = idxs[:, arr[tuple(idxs)] != 0b0000]
         to_explore = [[], []]
-        for y, x in idxs:
-            if arr[y, x] == 0b0000:
-                continue
-            neighbour_idxs = tuple([[y], [x]] + NEIGHBOURS)
-            section = arr[neighbour_idxs]
-            open_sides = ((2**np.arange(4)) & arr[y, x]) > 0
-            possible = open_sides & ((section & RELEVANT) > 0)
-            connected = possible & (section != 0b1111)
 
-            if arr[y, x] != 0b1111 and TILE_GROUPS[y, x] == 0:
-                fix_groups(TILE_GROUPS, GROUP_TILES, y, x, connected)
-                to_explore[0].extend(neighbour_idxs[0])
-                to_explore[1].extend(neighbour_idxs[1])
+        # Extract neighbour information
+        neighbour_idxs = idxs.reshape(2, -1, 1) + NEIGHBOURS
+        sections = arr[tuple(neighbour_idxs)]
+        open_sides = ((2**np.arange(4)) & arr[tuple(idxs)][:, None]) > 0
+        possible = open_sides & ((sections & RELEVANT) > 0)
+        connected = possible & (sections != 0b1111)
 
-            if arr[y, x] != 0b1111:
-                continue
+        # Set up groups
+        needs_group = np.nonzero((arr[tuple(idxs)] != 0b1111) & (TILE_GROUPS[tuple(idxs)] == 0))[0]
+        if len(needs_group):
+            for idx in needs_group:
+                y, x = idxs[:, idx]
+                fix_groups(TILE_GROUPS, GROUP_TILES, y, x, arr)
+                to_explore[0].extend(neighbour_idxs[0, idx])
+                to_explore[1].extend(neighbour_idxs[1, idx])
 
-            connected_nz = np.nonzero(connected)[0]
-            possible_nz = np.nonzero(possible)[0]
 
-            if len(nz := connected_nz) == 2 or len(nz := possible_nz) == 2:
-                # Forced connection
-                arr[y, x] = (2**nz).sum()
-                half_arr[y, x] = 0b0000
-                fix_groups(TILE_GROUPS, GROUP_TILES, y, x, connected)
+        # Only . now
+        is_dot = arr[tuple(idxs)] == 0b1111
+        idxs = idxs[:, is_dot]
+        neighbour_idxs = neighbour_idxs[:, is_dot]
+        connected = connected[is_dot]
+        possible = possible[is_dot]
 
-                to_explore[0].extend(neighbour_idxs[0])
-                to_explore[1].extend(neighbour_idxs[1])
-                continue
+        connected_nz = np.count_nonzero(connected, axis=-1)
+        possible_nz = np.count_nonzero(possible, axis=-1)
+        forced_conn = (connected_nz == 2) | (possible_nz == 2)
+        for idx in np.nonzero(forced_conn)[0]:
+            # Forced connection
+            y, x = idxs[:, idx]
+            nz_idx = connected if connected_nz[idx] == 2 else possible
+            nz_idx = np.nonzero(nz_idx[idx])[0]
 
-            assert len(possible_nz) > 2
-            if len(connected_nz) == 1 and complex:
-                half_arr[y, x] = (2**connected_nz).sum()
-                fix_groups(TILE_GROUPS, GROUP_TILES, y, x, connected)
-                to_explore[0].extend(np.append(neighbour_idxs[0], y))
-                to_explore[1].extend(np.append(neighbour_idxs[1], x))
+            arr[y, x] = (2**nz_idx).sum()
+            half_arr[y, x] = 0b0000
+            fix_groups(TILE_GROUPS, GROUP_TILES, y, x, arr)
+
+            to_explore[0].extend(neighbour_idxs[0, idx])
+            to_explore[1].extend(neighbour_idxs[1, idx])
+
+        idxs = idxs[:, ~forced_conn]
+        neighbour_idxs = neighbour_idxs[:, ~forced_conn]
+        connected = connected[~forced_conn]
+        possible = possible[~forced_conn]
+        connected_nz = connected_nz[~forced_conn]
+        possible_nz = possible_nz[~forced_conn]
+        assert np.all(possible_nz > 2)
+        if complex:
+            part_conn = connected_nz == 1
+            for idx in np.nonzero(part_conn)[0]:
+                y, x = idxs[:, idx]
+                c_nz_idx = np.nonzero(connected[idx])[0]
+                p_nz_idx = np.nonzero(possible[idx])[0]
+
+                half_arr[y, x] = (2**c_nz_idx).sum()
+                fix_groups(TILE_GROUPS, GROUP_TILES, y, x, arr)
+                to_explore[0].extend(np.append(neighbour_idxs[0, idx], y))
+                to_explore[1].extend(np.append(neighbour_idxs[1, idx], x))
 
                 # Check other half
-                remaining_nz = []
-                for idx, (i, j) in enumerate(zip(*neighbour_idxs)):
-                    if idx in possible_nz:
+                remaining_nz_idx = []
+                for n_idx, (i, j) in enumerate(zip(*neighbour_idxs[:, idx])):
+                    if n_idx in p_nz_idx:
                         if half_arr[(i, j)] and TILE_GROUPS[i, j] == TILE_GROUPS[y, x] and len(GROUP_TILES) > 1:
                             # Then this would be a complete subloop
                             continue
-                        remaining_nz.append(idx)
+                        remaining_nz_idx.append(n_idx)
 
-                if len(remaining_nz) == 2:
-                    arr[y, x] = (2**np.array(remaining_nz)).sum()
+                if len(remaining_nz_idx) == 2:
+                    arr[y, x] = (2**np.array(remaining_nz_idx)).sum()
                     half_arr[y, x] = 0b0000
-                    fix_groups(TILE_GROUPS, GROUP_TILES, y, x, connected)
+                    fix_groups(TILE_GROUPS, GROUP_TILES, y, x, arr)
                     
-                    to_explore[0].extend(neighbour_idxs[0])
-                    to_explore[1].extend(neighbour_idxs[1])
+                    to_explore[0].extend(neighbour_idxs[0, idx])
+                    to_explore[1].extend(neighbour_idxs[1, idx])
 
 
     if debug: print(arr)
@@ -162,5 +191,6 @@ def calc(arr):
 if __name__ == "__main__":
     for file in glob.glob(os.path.join(DATAPATH, "09_*.txt")):
         arr = load(file)
-        solve(arr)
-        solve(arr, True)
+        debug = False
+        solve(arr, debug=debug)
+        solve(arr, True, debug=debug)
