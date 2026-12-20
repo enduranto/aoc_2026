@@ -58,13 +58,13 @@ def trace(arr, DIST, robot_starts):
     ROBOT_POS = np.array(robot_starts).reshape(2, -1) # (2, R)
     R = ROBOT_POS.shape[-1]
     VISITED = np.empty((2, R, 0)) # (2, R, N)
+
     C = 0
     to_explore = ROBOT_POS.reshape(2, R, -1) # (2, R, N)
+    VISITED = set([tuple(to_explore.reshape(-1))])
     # BFS, Over all 4 next directions, until all standing on GOALS
     while not check(to_explore, GOALS) and to_explore.shape[1]:
-        print(VISITED.shape[-1], to_explore.shape[-1])
-        # Extend visited
-        VISITED = np.concatenate([VISITED, to_explore], axis=-1)
+        print(len(VISITED), to_explore.shape[-1])
 
         # Explore new places
         new_explore = to_explore.reshape(2, R, -1, 1) + NEIGHBOURS.reshape(2, 1, 1, 4) # (2, R, N, 4)
@@ -85,14 +85,17 @@ def trace(arr, DIST, robot_starts):
         to_explore = new_explore[:, :, valid]
         # to_explore = new_explore
 
-        # Remove already explored
-        isin = to_explore[..., None] == VISITED[:, :, None] # (2, R, E, V)
-        isin = np.all(isin.all((0, 1)) == 0, axis=-1)
-        to_explore = to_explore[:, :, isin]
+        # Remove any already visited
+        new = []
+        for idx in range(to_explore.shape[-1]):
+            sample = tuple(to_explore[..., idx].reshape(-1))
+            if sample in VISITED:
+                new.append(False)
+            else:
+                new.append(True)
+                VISITED.add(sample)
 
-        # Remove duplicates
-        to_explore = np.unique(to_explore.reshape(2 * R, -1), axis=-1).reshape(2, R, -1)
-
+        to_explore = to_explore[..., new]
         C += 1
 
     print(C)
@@ -111,7 +114,6 @@ def check(to_explore, GOALS):
 if __name__ == "__main__":
     for file in glob.glob(os.path.join(DATAPATH, "10_*.txt")):
         print(file)
-        count = [solve(arr, True) for arr in load(file)]
+        count = [solve(arr, True) for arr in load(file)[:2]]
         print(count)
         print(np.multiply.reduce(count))
-        exit()
