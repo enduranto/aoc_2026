@@ -1,0 +1,5 @@
+KC is at 0,0
+Q is -62,-62 from H
+X is between Q and PB
+PHHH is +62,+62 from PB
+KC is between PHHH and H
