@@ -39,7 +39,6 @@ def trace(arr, end=2026):
     print()
     print(acc)
     for line in arr[::-1]:
-        print(line)
         if " if " in line:
             output = acc
             op, cond = line.split(" if ")
@@ -51,19 +50,18 @@ def trace(arr, end=2026):
             # Everything either side will do the same thing
 
             # The output does not pass the cond, so it was a valid input
-            idx = np.searchsorted(output[:, 1], cond_val)
-            # import pdb; pdb.set_trace()
-            if idx < output.shape[0] and output[idx, 0] <= cond_val <= output[idx, 1]:
+            out_idx = np.searchsorted(output[:, 1], cond_val)
+            if out_idx < output.shape[0] and output[out_idx, 0] <= cond_val <= output[out_idx, 1]:
                 if cond_op == "<":
-                    output[idx, 0] = cond_val
-                    output_acc = output[idx:]
+                    output[out_idx, 0] = cond_val
+                    output_acc = output[out_idx:]
                 else:
-                    output[idx, 1] = cond_val
-                    output_acc = output[:idx+1]
+                    output[out_idx, 1] = cond_val
+                    output_acc = output[:out_idx+1]
             elif cond_op == "<":
-                output_acc = output[idx:]
+                output_acc = output[out_idx:]
             else:
-                output_acc = output[:idx]
+                output_acc = output[:out_idx]
 
             # The input passes the cond, so it was a valid input
             idx = np.searchsorted(inp[:, 1], cond_val)
@@ -76,10 +74,10 @@ def trace(arr, end=2026):
             elif idx < output.shape[0] and inp[idx, 0] <= cond_val < inp[idx, 1]:
                 inp[idx, 0] = cond_val + 1
                 inp_acc = inp[idx:]
+            elif idx < output.shape[0] and cond_val == inp[idx, 1]:
+                inp_acc = inp[idx+1:]
             else:
                 inp_acc = inp[idx:]
-            if line == "acc = acc + -1408 if acc < 20740":
-                import pdb; pdb.set_trace()
 
             # Combine new acc
             # Sorts by start
@@ -90,12 +88,9 @@ def trace(arr, end=2026):
             overlap = np.diff(acc.reshape(-1), prepend=acc[0, 0]-2, append=acc[-1, -1]+2)[::2] > 1
             overlap = np.stack([overlap, overlap], axis=-1).reshape(-1)[1:-1]
             acc = acc.reshape(-1)[overlap].reshape(-1, 2)
-            # import pdb; pdb.set_trace()
         else:
             # Invert line
             acc = invert(line, acc)
-        print(acc)
-        print(len(acc))
     total = -np.subtract.reduce(acc, axis=-1).sum() + acc.shape[0]
     print("Total:", total)
     return acc
@@ -105,4 +100,4 @@ if __name__ == "__main__":
     for file in glob.glob(os.path.join(DATAPATH, "11_*.txt")):
         print(calculate(load(file)))
         trace(load(file))
-        input()
+        print()
